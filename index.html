@@ -330,6 +330,48 @@ mark{background:#f8e1a7;color:#40351e}
 @media(max-width:480px){.localHint{display:none}}
 @media(max-width:360px){.hello h1 em{max-width:82px}}
 @media(min-width:1101px) and (max-width:1200px){.project img{max-width:75px}}
+
+.pictureTool{color:var(--accent);font-weight:500}
+.pictureTool:disabled{opacity:.52;cursor:wait}
+.gallery{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}
+.photoCell,.viewPhoto{display:block;position:relative;min-width:0;width:100%}
+.photoThumb{width:100%;aspect-ratio:1;object-fit:cover;border-radius:11px;background:#f2f3ed}
+.gallery-feed.onePic,.gallery-full.onePic{display:block}
+.onePic .viewPhoto,.onePic .photoCell{width:fit-content;max-width:100%}
+.onePic .photoThumb{width:auto;max-width:100%;max-height:314px;aspect-ratio:auto;object-fit:contain}
+.gallery-feed:not(.onePic):has(.photoCell:nth-child(2):last-child),
+.gallery-full:not(.onePic):has(.photoCell:nth-child(2):last-child){grid-template-columns:repeat(2,minmax(0,1fr));max-width:460px}
+.extraPhotos{position:absolute;inset:0;display:grid;place-items:center;border-radius:11px;background:#20373180;color:white;font-size:21px;font-weight:600}
+.gallery-draft,.gallery-edit{grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:10px}
+.removePhoto{position:absolute;right:3px;top:3px;color:white;background:#152b27bb;border:1px solid #fff7;border-radius:50%;width:28px;height:28px}
+.removePhoto:hover{color:white;background:#21312c}
+.photoInfo{color:#647062;font-size:12px;margin-top:8px}
+#editPhotos{margin:0 0 15px}
+.editPhotoTools .tool{margin:-5px 0 -3px -2px;border:1px solid #e1e9db;padding:6px 11px}
+.missing{font-size:13px;padding:14px;min-height:50px;min-width:100px}
+#lightbox{height:100dvh;width:100vw;max-height:none;max-width:none;background:#141b18f7;border:none;border-radius:0;padding:0;color:#fff;overflow:hidden}
+#lightbox[open]{display:grid;place-items:center}
+#lightbox::backdrop{background:#15201b}
+#lightbox .largePhoto{max-width:100%;max-height:calc(100dvh - 138px);object-fit:contain;pointer-events:auto}
+#lightbox .lightTop{position:absolute;left:14px;right:14px;top:max(14px,env(safe-area-inset-top));display:flex;gap:10px;align-items:center}
+.lightTop span{margin-right:auto;padding-left:6px;font:16px Arial,sans-serif}
+#lightbox .ib{color:white;background:#ffffff1f;border-radius:50%;width:43px;height:43px}
+#lightbox .ib:hover{background:#ffffff38}
+.leftPic,.rightPic{position:absolute;top:calc(50% - 20px)}
+.leftPic{left:16px}.rightPic{right:16px}
+@media(max-width:650px){
+ .gallery-draft,.gallery-edit{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .leftPic,.rightPic{top:auto;bottom:max(14px,env(safe-area-inset-bottom))}
+ .leftPic{left:calc(50% - 60px)}.rightPic{right:calc(50% - 60px)}
+ .tools>.primary{padding-inline:13px}
+ .tools>div{gap:2px}
+ .tool{padding-inline:4px;min-height:39px}
+}
+@media(max-width:375px){
+ .tools>.primary{padding-inline:10px;font-size:13px}
+ .tools>div{gap:0}
+ .tool{padding-inline:3px;gap:2px}
+}
 .public-tip{max-width:1190px;margin:0 auto;padding:15px 0 0;font-size:13px;line-height:1.65;color:#526c5b} #page{padding-top:22px} @media(max-width:650px){.public-tip{font-size:12px;padding:11px 0 0} #page{padding-top:5px}}</style>
 </head>
 <body>
@@ -353,6 +395,7 @@ mark{background:#f8e1a7;color:#40351e}
 </div>
 <div id="pop" hidden></div>
 <dialog id="modal" aria-labelledby="modalTitle"></dialog>
+<dialog id="lightbox" aria-label="照片预览"></dialog>
 <div id="notice" role="status" aria-live="polite" hidden></div>
 <script>
 'use strict';
@@ -415,7 +458,7 @@ const palettes=[
 ];
 const artNames=['notes','flora','walk'];
 const dbKey='fion.pages.demo.v1', draftKey=dbKey+'.draft';
-const blank=()=>({thought:'',quote:'',source:'',title:'',topics:[]});
+const blank=()=>({thought:'',quote:'',source:'',title:'',topics:[],photos:[]});
 function seed(){
  const topics=[
  ['idea','产品灵感',0],['life','生活切片',1],['ai','AI 与创造',3],['read','阅读笔记',4],['work','学习手记',2],
@@ -484,11 +527,11 @@ function http(raw){
  const v=raw.trim();if(!/^https?:\/\/[^\s]+$/i.test(v))return '';
  try{const u=new URL(v);return ['http:','https:'].includes(u.protocol)&&!u.username&&!u.password?u.href:''}catch{return ''}
 }
-function markdown(items){
+function markdown(items,images){
  return items.map(x=>{
   const tags=x.topics.map(t=>topic(t)?.name).filter(Boolean).join('、');
   return ['## '+dateLabel(x.created,true),tags?'专题　'+tags:'',x.title,
-    x.source?'来源　'+x.source:'',x.quote?'> '+x.quote.replaceAll('\n','\n> '):'',x.thought].filter(Boolean).join('\n\n')
+    x.source?'来源　'+x.source:'',x.quote?'> '+x.quote.replaceAll('\n','\n> '):'',x.thought,...photoIds(x).map((id,i)=>`![照片 ${i+1}](${images[id]})`)].filter(Boolean).join('\n\n')
  }).join('\n\n---\n\n');
 }
 function download(text,name,mime){
@@ -500,10 +543,248 @@ function readBackup(raw){
  const data=JSON.parse(raw);
  const goodId=v=>typeof v==='string' && /^[a-z0-9-]{1,60}$/i.test(v);
  const goodDate=v=>Number.isFinite(v)&&v>=0&&v<8640000000000000;
- if(data?.format!=='fion-local-1'||!Array.isArray(data?.records)||!Array.isArray(data?.topics))throw Error();
+ if(!['fion-local-1','fion-local-2'].includes(data?.format)||!Array.isArray(data?.records)||!Array.isArray(data?.topics))throw Error();
  for(const t of data.topics)if(!goodId(t.id)||typeof t.name!=='string'||!t.name.trim()||t.name.length>30||!palettes[t.color]||!Number.isInteger(t.color)||!(artNames.includes(t.art)||t.art===''))throw Error();
  for(const x of data.records)if(!goodId(x.id)||!goodDate(x.created)||!goodDate(x.updated)||!goodDate(x.deleted)||![x.thought,x.quote,x.title,x.source].every(v=>typeof v==='string')||!Array.isArray(x.topics)||!x.topics.every(goodId))throw Error();
+ for(const x of data.records){
+  if(!Array.isArray(photoIds(x))||!photoIds(x).every(goodId))throw Error();
+  for(const id of photoIds(x)){
+   const jpg=data.images?.[id];
+   if(typeof jpg!=='string'||!/^data:image\/jpeg;base64,\/9j\/[a-zA-Z0-9+/]+={0,2}$/.test(jpg))throw Error();
+  }
+ }
  return data;
+}
+
+
+// Only photo IDs live in the text store. Each site variant has a separate image store.
+let mediaDB;
+function openMedia(){
+ if(!mediaDB)mediaDB=new Promise((resolve,reject)=>{
+  const req=indexedDB.open(dbKey+'.photos',1);
+  req.onupgradeneeded=()=>req.result.createObjectStore('images');
+  req.onsuccess=()=>{
+   const connection=req.result;
+   connection.onversionchange=()=>{connection.close();mediaDB=null};
+   resolve(connection);
+  };
+  req.onerror=()=>reject(req.error);
+ }).catch(e=>{mediaDB=null;throw e});
+ return mediaDB;
+}
+async function media(action,key,value){
+ const connection=await openMedia();
+ return new Promise((resolve,reject)=>{
+  const tx=connection.transaction('images',action==='get'?'readonly':'readwrite');
+  const store=tx.objectStore('images');
+  const req=action==='put'?store.put(value,key):store[action](key);
+  tx.oncomplete=()=>resolve(req.result);
+  tx.onabort=()=>reject(tx.error);
+ });
+}
+const photoIds=r=>r?.photos||[];
+const allPhotos=records=>[...new Set(records.flatMap(photoIds))];
+const preview=$('lightbox');
+let editAlbum=null;
+const draftStatus={busy:false,message:''};
+function releasePhotos(ids){
+ if(!ids?.length)return;
+ const keep=new Set(allPhotos([...db.records,draft,editAlbum]));
+ for(const id of ids)if(!keep.has(id)){
+  media('delete',id).catch(()=>warn('照片缓存清理失败，请检查浏览器的存储设置。'));
+ }
+}
+function fileData(blob){
+ return new Promise((ok,fail)=>{
+  const reader=new FileReader();
+  reader.onload=()=>ok(reader.result);
+  reader.onerror=()=>fail(reader.error);
+  reader.readAsDataURL(blob);
+ });
+}
+function resizePhoto(img,edge,quality){
+ const scale=Math.min(1,edge/Math.max(img.naturalWidth,img.naturalHeight));
+ const canvas=document.createElement('canvas');
+ canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));
+ canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
+ const context=canvas.getContext('2d');
+ context.fillStyle='#fff';context.fillRect(0,0,canvas.width,canvas.height);
+ context.drawImage(img,0,0,canvas.width,canvas.height);
+ return new Promise((resolve,reject)=>canvas.toBlob(blob=>{
+  canvas.width=canvas.height=1;
+  if(blob)resolve(blob);else reject(Error('decode'));
+ },'image/jpeg',quality));
+}
+async function preparePhoto(file,fromBackup=false){
+ if(file.type==='image/svg+xml'||!file.size)throw Error('decode');
+ const url=URL.createObjectURL(file);
+ try{
+  const image=new Image();
+  image.src=url;
+  await image.decode();
+  const full=fromBackup?file:await resizePhoto(image,2048,.87);
+  const thumb=await resizePhoto(image,440,.8);
+  return {full,thumb};
+ }finally{URL.revokeObjectURL(url)}
+}
+async function hydratePhoto(img){
+ try{
+  const entry=await media('get',img.dataset.photo);
+  if(!img.isConnected)return;
+  if(!entry)throw Error('missing');
+  const url=URL.createObjectURL(img.classList.contains('largePhoto')?entry.full:entry.thumb);
+  img.onload=img.onerror=()=>URL.revokeObjectURL(url);
+  img.src=url;
+ }catch{
+  img.alt='照片不可用';
+  img.classList.add('missing');
+ }
+}
+function loadPhotos(root){
+ if(!root)return;
+ root.querySelectorAll('img[data-photo]:not([src])').forEach(hydratePhoto);
+}
+function photoInput(editing=false){
+ const name=editing?'editPhotoInput':'photoInput';
+ return `<input type="file" id="${name}" hidden multiple accept="image/*" aria-label="选择照片">${btn('pickPhoto',icon('image',18)+'照片',name,'tool pictureTool','title="从相册选择照片，可多选"')}`;
+}
+function gallery(ids,mode='feed'){
+ if(!ids.length)return '';
+ const removable=mode==='draft'||mode==='edit',compact=mode==='feed';
+ const shown=compact?ids.slice(0,6):ids;
+ return `<div class="gallery gallery-${mode} ${ids.length===1?'onePic':''}" data-album="${esc(ids.join(','))}">`+
+ shown.map((id,i)=>{
+  const alt='第 '+(i+1)+' 张照片';
+  const thumb=`<img class="photoThumb" data-photo="${esc(id)}" alt="${alt}">`+(compact&&i===5&&ids.length>6?`<span class="extraPhotos">+${ids.length-6}</span>`:'');
+  return `<div class="photoCell">${compact&&state.selected?thumb:btn('viewPhoto',thumb,i,'viewPhoto',`aria-label="放大查看${alt}"`)}${removable?ib('removePhoto','close','移除'+alt,id,'removePhoto',15):''}</div>`;
+ }).join('')+'</div>';
+}
+function photoPanel(editing=false){
+ const holder=editing?$('editPhotos'):$('draftPhotos');
+ if(!holder)return;
+ const session=editing?editAlbum:draftStatus;
+ if(!session)return;
+ const ids=photoIds(editing?editAlbum:draft);
+ holder.innerHTML=gallery(ids,editing?'edit':'draft')+
+  (ids.length||session.busy||session.message?`<div class="photoInfo">${esc(session.busy?'正在处理照片…':session.message||(ids.length+' 张照片 · 压缩后仅保存在此浏览器'))}</div>`:'');
+ loadPhotos(holder);
+ const box=editing?modal:$('composer');
+ box.querySelector('[data-act=pickPhoto]').disabled=session.busy;
+ if(editing)box.querySelector('[data-act=saveEdit]').disabled=session.busy;
+ else adjust();
+}
+async function addPhotos(files,editing){
+ const session=editing?editAlbum:draftStatus;
+ if(!session||session.busy||!files.length)return;
+ const album=editing?editAlbum:draft;
+ session.busy=true;session.message='';
+ photoPanel(editing);
+ const valid=()=>editing?session===editAlbum&&modal.open:album===draft;
+ let failed=0;
+ try{
+  for(const file of files){
+   if(!valid())break;
+   let pair;
+   try{pair=await preparePhoto(file)}catch{failed++;continue}
+   const id=uid();
+   await media('put',id,pair);
+   if(!valid()){releasePhotos([id]);break}
+   album.photos=[...photoIds(album),id];
+   if(editing)session.added.push(id);
+   else if(!persist(draftKey,album)){
+    album.photos.pop();releasePhotos([id]);throw Error('storage');
+   }
+   photoPanel(editing);
+  }
+  if(failed)session.message=failed+' 张图片无法读取，请试试 JPG、PNG 或截图。';
+ }catch{session.message='未能保存全部照片，请检查本机可用空间和浏览器存储权限。'}
+ finally{
+  session.busy=false;
+  if(valid())photoPanel(editing);
+ }
+}
+function dropPhoto(id,editing){
+ const album=editing?editAlbum:draft;
+ if(!album)return;
+ const prev=photoIds(album);
+ album.photos=prev.filter(p=>p!==id);
+ if(!editing){
+  if(!persist(draftKey,draft)){album.photos=prev;return}
+  draftStatus.message='';releasePhotos([id]);
+  if(!hasText(draft))$('saveHint').textContent='';
+ }else editAlbum.message='';
+ photoPanel(editing);
+}
+function finishEditing(){
+ if(!editAlbum)return;
+ const {added}=editAlbum;editAlbum=null;
+ releasePhotos(added);
+}
+$('modal').addEventListener('close',finishEditing);
+document.addEventListener('change',e=>{
+ const input=e.target;
+ if(!['photoInput','editPhotoInput'].includes(input.id))return;
+ const files=Array.from(input.files);input.value='';
+ addPhotos(files,input.id==='editPhotoInput');
+});
+for(const type of ['dragover','drop','paste'])document.addEventListener(type,e=>{
+ const container=e.target.closest('#composer,#editPhotos,.photoEditing');
+ if(!container)return;
+ const data=e.dataTransfer||e.clipboardData;
+ if(!data?.types.includes('Files'))return;
+ const files=Array.from(data.files);
+ if(type==='paste'&&!files.some(f=>f.type.startsWith('image/')))return;
+ e.preventDefault();
+ if(type!=='dragover')addPhotos(files,container.id!=='composer');
+});
+let slides=[],slide=0,touchX=0;
+function showSlide(index){
+ slide=(index+slides.length)%slides.length;
+ const many=slides.length>1;
+ preview.innerHTML=`<div class="lightTop"><span aria-live="polite">${slide+1} / ${slides.length}</span>${ib('savePhoto','export','下载照片',slides[slide])}${ib('closePhoto','close','关闭大图','','',23)}</div>
+ <img class="largePhoto" data-photo="${esc(slides[slide])}" alt="照片 ${slide+1}">
+ ${many?ib('slide','prev','上一张','-1','leftPic',22)+ib('slide','next','下一张','1','rightPic',22):''}`;
+ if(!preview.open)preview.showModal();
+ preview.querySelector('[data-act=closePhoto]').focus({preventScroll:true});
+ loadPhotos(preview);
+}
+preview.addEventListener('click',e=>{if(e.target===preview)preview.close()});
+preview.addEventListener('close',()=>{preview.replaceChildren();slides=[]});
+preview.addEventListener('touchstart',e=>{touchX=e.touches.length===1?e.touches[0].clientX:null},{passive:true});
+preview.addEventListener('touchend',e=>{
+ if(touchX===null||slides.length<2)return;
+ const dx=e.changedTouches[0].clientX-touchX;
+ if(Math.abs(dx)>55)showSlide(slide+(dx<0?1:-1));
+},{passive:true});
+async function photoExport(records,backup){
+ const index={};
+ try{
+  for(const id of allPhotos(records)){
+   const entry=await media('get',id);
+   index[id]=await fileData(entry.full);
+  }
+  if(backup){
+   download(JSON.stringify({format:'fion-local-2',topics:db.topics,records,images:index}), '备份.json','application/json');
+  }else download(markdown(records,index),'记录.md','text/markdown;charset=utf-8');
+ }catch{
+  const msg='有照片无法读取，未能导出。请检查本机存储后重试。';
+  if(modal.open&&modal.querySelector('.err'))err(msg);else warn(msg);
+ }
+}
+async function restoreImages(records,images){
+ const restored=new Map();
+ try{
+  for(const oldId of allPhotos(records)){
+   const raw=images[oldId].split(',')[1];
+   const bytes=Uint8Array.from(atob(raw),c=>c.charCodeAt(0));
+   const item=await preparePhoto(new Blob([bytes],{type:'image/jpeg'}),true);
+   const id=uid();
+   await media('put',id,item);
+   restored.set(oldId,id);
+  }
+  for(const r of records)r.photos=photoIds(r).map(id=>restored.get(id));
+  return [...restored.values()];
+ }catch(e){releasePhotos([...restored.values()]);throw e}
 }
 
 
@@ -603,17 +884,17 @@ function topicPills(ids,action='topic'){
 }
 function composer(){
  $('composer').innerHTML=`<textarea id="thought" aria-label="随手记" rows="2" placeholder="此刻在想什么？写下来，或粘贴一个链接…">${esc(draft.thought)}</textarea>
- ${field('quote','摘录')}${field('source','链接')}<div id="draftTopics" class="tags">${topicPills(draft.topics,'dropTopic')}</div>
- <div class="tools"><div>${btn('addField',icon('link',17)+'链接','source','tool')}${btn('addField',icon('quote',17)+'摘录','quote','tool')}${btn('assign',icon('hash',17)+'专题','','tool')}</div>
+ ${field('quote','摘录')}${field('source','链接')}<div id="draftPhotos" aria-live="polite"></div><div id="draftTopics" class="tags">${topicPills(draft.topics,'dropTopic')}</div>
+ <div class="tools"><div>${photoInput()}${btn('addField',icon('link',17)+'链接','source','tool')}${btn('addField',icon('quote',17)+'摘录','quote','tool')}${btn('assign',icon('hash',17)+'专题','','tool')}</div>
  ${btn('save',`保存 <kbd>${mac?'⌘':'Ctrl'} ↵</kbd>`,'','primary','title="保存记录 · Ctrl / ⌘ + Enter"')}</div>
  <div id="saveHint" aria-live="polite"></div>`;
- adjust();
+ photoPanel();
 }
-function hasText(x){return !!(x.thought.trim()||x.quote.trim()||x.source.trim())}
+function hasText(x){return !!(photoIds(x).length||x.thought.trim()||x.quote.trim()||x.source.trim())}
 function adjust(){
  const el=$('thought');if(!el)return;
  el.style.height='auto';el.style.height=Math.min(260,el.scrollHeight+2)+'px';
- $('composer').querySelector('[data-act=save]').disabled=!hasText(draft);
+ $('composer').querySelector('[data-act=save]').disabled=draftStatus.busy||!hasText(draft);
  for(const b of $('composer').querySelectorAll('[data-act=addField]'))b.classList.toggle('on',!$('f'+b.dataset.id).hidden);
 }
 function syncDraft(){
@@ -622,7 +903,7 @@ function syncDraft(){
  $('saveHint').textContent=success&&hasText(draft)?'草稿已保存在此浏览器':'';
 }
 function saveDraft(){
- if(!hasText(draft))return;
+ if(draftStatus.busy||!hasText(draft))return;
  let x={...draft};
  for(const k of ['thought','quote','source','title'])x[k]=x[k].trim();
  if(!x.source&&http(x.thought)){x.source=x.thought;x.thought=''}
@@ -640,11 +921,12 @@ function commit(x,id){
   if(id){
    const old=next.records.find(y=>y.id===id);
    for(const k of ['thought','quote'])if(x[k]&&x[k]!==old[k])old[k]=[old[k],x[k]].filter(Boolean).join('\n\n');
+   old.photos=[...photoIds(old),...photoIds(x)];
    old.title=old.title||x.title;old.topics=[...new Set([...old.topics,...x.topics])];old.sample=false;old.updated=n;
   }else next.records.unshift({...x,id:uid(),created:n,updated:n,deleted:0,star:false,sample:false});
  });
  if(!ok)return;
- draft=blank();persist(draftKey,draft);
+ draftStatus.message='';draft=blank();persist(draftKey,draft);
  state.kind='全部';state.sortDesc=true;state.selected=null;state.limit=8;
  render();notify(id?'已追加到原记录':'已保存到此浏览器');
  if(id)detail(id);
@@ -677,18 +959,18 @@ function resultList(){
  case 'day': a=a.filter(r=>key(new Date(r.created))===state.id);break;
  case 'search': if(q)a=a.filter(r=>[r.thought,r.source,r.title,r.quote,...r.topics.map(id=>topic(id)?.name||'')].some(s=>s.toLowerCase().includes(q)));break;
  }
- if(state.kind!=='全部')a=a.filter(r=>state.kind==='想法'?r.thought:state.kind==='摘录'?r.quote:http(r.source));
+ if(state.kind!=='全部')a=a.filter(r=>state.kind==='照片'?photoIds(r).length:state.kind==='想法'?r.thought:state.kind==='摘录'?r.quote:http(r.source));
  return state.sortDesc?a:a.reverse();
 }
 function noteCard(r){
  const bin=state.view==='bin',selected=state.selected?.has(r.id);
  const id=r.id;
  const time=dateLabel(bin?r.deleted:r.created);
- const category=r.quote?'摘录':http(r.source)?'链接':'想法';
+ const category=photoIds(r).length?'照片':r.quote?'摘录':http(r.source)?'链接':'想法';
  const acts=state.selected?btn('choose',icon(selected?'check':'plus',17),id,'ib '+(selected?'sel':''),'aria-label="选择记录"'):bin?ib('restore','restore','恢复记录',id)+ib('purge','bin','永久删除',id):starButton(r)+ib('more','more','更多操作',id);
  return `<article class="entry ${selected?'chosen':''}" data-act="${state.selected?'choose':'detail'}" data-id="${id}">
- <div class="meta"><div class="noteInfo"><span class="kind k${category}">${icon(({摘录:'quote',链接:'link',想法:'bulb'})[category],15)}${category}</span>${btn(state.selected?'choose':'detail',esc(time),id,'dateBtn','aria-label="打开记录 '+time+'"')}</div><div>${acts}</div></div>
- <div class="excerpt">${textBlock(r,false)}</div>
+ <div class="meta"><div class="noteInfo"><span class="kind k${category}">${icon(({照片:'image',摘录:'quote',链接:'link',想法:'bulb'})[category],15)}${category}</span>${btn(state.selected?'choose':'detail',esc(time),id,'dateBtn','aria-label="打开记录 '+time+'"')}</div><div>${acts}</div></div>
+ <div class="excerpt">${textBlock(r,false)}</div>${gallery(photoIds(r))}
  ${r.topics.length?`<div class="tags">${topicPills(r.topics)}</div>`:''}</article>`;
 }
 function feed(){
@@ -699,6 +981,7 @@ function feed(){
  const bar=state.selected?`<div class="batch">已选 ${state.selected.size} 条 <div>${btn('tagBatch','加专题')}${btn('exportBatch','导出 MD')}${ib('batch','close','结束选择')}</div></div>`:'';
  const empty=({bin:'回收站是空的',star:'点击记录上的书签，把它收藏在这里',search:'没有找到相关记录',topic:'这个专题还没有记录',day:'这一天没有记录'})[state.view]||'还没有记录，写下第一句话吧。';
  $('feed').innerHTML=bar+(a.length?a.slice(0,state.limit).map(noteCard).join('')+(state.limit<a.length?btn('moreItems','查看更多记录'+icon('down',14),'','loadMore'):''):`<div class="empty">${icon('stack',26)}<p>${state.kind==='全部'?empty:'这个分类下暂时没有记录'}</p>${state.kind!=='全部'?btn('pickKind','查看全部','全部','sub'):state.view==='search'?btn('clearSearch','清空搜索','','sub'):''}</div>`);
+ loadPhotos($('feed'));
 }
 function calendar(){
  const m=state.month.getMonth(), y=state.month.getFullYear();
@@ -725,7 +1008,8 @@ function memory(){
  state.memory=r.id;
  const d=new Date(r.created);
  el.innerHTML=`<div class="sectionHead"><h2>随机回顾</h2>${choices.length?btn('shuffle',icon('shuffle',16)+'换一条','','muted'):''}</div>
- ${btn('detail',`${drawing('coast','landscape')}<span class="paper"><small>${d.getFullYear()} 年 ${d.getMonth()+1} 月 ${d.getDate()} 日</small><span class="recalled">${esc(r.thought||r.quote||r.title||r.source)}</span><span class="paperLink">查看记录 ${icon('arrow',16)}</span></span>`,r.id,'postcard')}`;
+ ${btn('detail',`${photoIds(r).length?`<img class="landscape" data-photo="${esc(r.photos[0])}" alt="回顾照片">`:drawing('coast','landscape')}<span class="paper"><small>${d.getFullYear()} 年 ${d.getMonth()+1} 月 ${d.getDate()} 日</small><span class="recalled">${esc(r.thought||r.quote||r.title||r.source||('这一天的 '+photoIds(r).length+' 张照片'))}</span><span class="paperLink">查看记录 ${icon('arrow',16)}</span></span>`,r.id,'postcard')}`;
+ loadPhotos(el);
 }
 function openMenu(anchor,items){
  const rect=anchor.getBoundingClientRect();
@@ -738,15 +1022,18 @@ function hidePop(){pop.hidden=true}
 function refreshParts(){sidebar();feed();projects();calendar();memory()}
 function detail(id){
  const r=rec(id);if(!r)return;
- showDialog('记录详情',`<div class="when">${dateLabel(r.created,true)} · ${r.sample?'示例记录':'保存在此浏览器'}</div><div class="fullNote">${textBlock(r,true)}</div><div class="tags">${topicPills(r.topics)}</div>`,
+ showDialog('记录详情',`<div class="when">${dateLabel(r.created,true)} · ${r.sample?'示例记录':'保存在此浏览器'}</div><div class="fullNote">${textBlock(r,true)}${gallery(photoIds(r),'full')}</div><div class="tags">${topicPills(r.topics)}</div>`,
   r.deleted?btn('restore','恢复记录',id,'primary'):starButton(r)+ib('exportOne','export','导出 Markdown',id)+ib('trash','bin','移到回收站',id)+'<span class="spacer"></span>'+btn('edit',icon('edit',16)+'编辑',id,'primary'));
+ loadPhotos(modal);
 }
 function tagOption(t,ids){
  return `<label class="checkRow" style="${tone(t)}"><input type="checkbox" value="${t.id}" ${ids.includes(t.id)?'checked':''}>${icon('hash',16)}<span>${esc(t.name)}</span></label>`;
 }
 function edit(id){
  const r=rec(id);
- showDialog('编辑记录',`<label>我的想法<textarea id="editThought" rows="4">${esc(r.thought)}</textarea></label><label>原文摘录<textarea id="editQuote" rows="2">${esc(r.quote)}</textarea></label><label>链接或出处<input id="editSource" value="${esc(r.source)}"></label><label>标题（选填）<input id="editTitle" value="${esc(r.title)}"></label><details><summary>所属专题</summary>${db.topics.map(t=>tagOption(t,r.topics)).join('')}</details><p class="err"></p>`,btn('close','取消','','sub')+btn('saveEdit','保存更改',id,'primary'),'','editThought');
+ editAlbum={photos:[...photoIds(r)],added:[],busy:false,message:''};
+ showDialog('编辑记录',`<label>我的想法<textarea id="editThought" rows="4">${esc(r.thought)}</textarea></label><div class="editPhotoTools">${photoInput(true)}</div><div id="editPhotos" aria-live="polite"></div><label>原文摘录<textarea id="editQuote" rows="2">${esc(r.quote)}</textarea></label><label>链接或出处<input id="editSource" value="${esc(r.source)}"></label><label>标题（选填）<input id="editTitle" value="${esc(r.title)}"></label><details><summary>所属专题</summary>${db.topics.map(t=>tagOption(t,r.topics)).join('')}</details><p class="err"></p>`,btn('close','取消','','sub')+btn('saveEdit','保存更改',id,'primary'),'photoEditing');
+ photoPanel(true);
 }
 function checked(){return [...modal.querySelectorAll('input:checked')].map(el=>el.value)}
 function err(s){modal.querySelector('.err').textContent=s}
@@ -783,18 +1070,21 @@ function settings(){
  <label class="checkRow"><input id="examples" type="checkbox" ${db.examples?'checked':''}>显示示例记录</label>
  <p class="explain">示例可随时隐藏。编辑过的示例会保留为你的记录。</p>
  <div class="settingBtns">${btn('md',icon('export',16)+'导出 Markdown','','sub')}${btn('backup',icon('export',16)+'下载备份','','sub')}${btn('import',icon('import',16)+'导入备份','','sub')}</div>
- <p class="explain">Markdown 包含当前可见的非回收站记录。备份包含所有已保存记录、专题和回收站，文件为明文。导入仅追加缺少的记录与专题，不覆盖已有内容。</p><input id="backupFile" type="file" accept=".json" hidden><p class="err"></p>`,btn('close','取消','','sub')+btn('applySettings','保存设置','','primary'));
+ <p class="explain">Markdown 包含当前可见的记录和内嵌照片。备份包含所有已保存记录、专题、照片和回收站，文件为明文。照片为本地压缩版，请另行保留原图。导入仅追加缺少的记录与专题，不覆盖已有内容。</p><input id="backupFile" type="file" accept=".json" hidden><p class="err"></p>`,btn('close','取消','','sub')+btn('applySettings','保存设置','','primary'));
  $('backupFile').onchange=async e=>{
   let file=e.target.files[0];if(!file)return;
   try{
    const data=readBackup(await file.text());
    const extra=data.records.filter(x=>!rec(x.id)||(!x.sample&&rec(x.id)?.sample));
    if(!extra.length&&data.topics.every(t=>topic(t.id)))return err('备份中没有需要追加的内容。');
-   ask('导入备份','将合并缺少的专题并追加 '+extra.length+' 条记录（含回收站）。已有记录不会被覆盖。',()=>{
+   ask('导入备份','将合并缺少的专题并追加 '+extra.length+' 条记录（含回收站）。已有记录不会被覆盖。',async ()=>{
+    let imported;
+    try{imported=await restoreImages(extra,data.images)}
+    catch{warn('照片导入失败。请检查备份文件和设备空间。');return}
     if(change(next=>{
      for(const t of data.topics)if(!next.topics.some(s=>s.id===t.id))next.topics.push({id:t.id,name:t.name,color:t.color,art:t.art});
-     for(const x of extra){const existing=next.records.find(r=>r.id===x.id);if(existing?.sample&&!x.sample){next.records=next.records.filter(r=>r.id!==x.id)}else if(existing)continue;next.records.push({id:x.id,thought:x.thought,source:x.source,quote:x.quote,title:x.title,created:x.created,updated:x.updated,deleted:x.deleted,topics:x.topics.filter(t=>next.topics.some(s=>s.id===t)),star:!!x.star,sample:!!x.sample});}
-    })){navigate('home');notify('备份已合并')}
+     for(const x of extra){const existing=next.records.find(r=>r.id===x.id);if(existing?.sample&&!x.sample){next.records=next.records.filter(r=>r.id!==x.id)}else if(existing)continue;next.records.push({id:x.id,thought:x.thought,source:x.source,quote:x.quote,title:x.title,created:x.created,updated:x.updated,deleted:x.deleted,photos:photoIds(x),topics:x.topics.filter(t=>next.topics.some(s=>s.id===t)),star:!!x.star,sample:!!x.sample});}
+    })){navigate('home');notify('备份已合并')}else releasePhotos(imported);
    },'确认导入');
   }catch{err('文件无法读取，请选择从本产品导出的 JSON 备份。')}
  };
@@ -855,13 +1145,13 @@ function doAction(a,id,b){
  if(change(next=>{next.records.find(x=>x.id===id).star=!r.star})){
    if(modal.open)detail(id);sidebar();feed();notify(r.star?'已取消收藏':'已加入我的收藏');
  }break;
- case 'kind':openMenu(b,['全部','想法','链接','摘录'].map((s,i)=>[s,'pickKind',s,['stack','bulb','link','quote'][i],s===state.kind?'on':'']));break;
+ case 'kind':openMenu(b,['全部','想法','照片','链接','摘录'].map((s,i)=>[s,'pickKind',s,['stack','bulb','image','link','quote'][i],s===state.kind?'on':'']));break;
  case 'pickKind':state.kind=id;state.limit=12;state.selected=null;feed();break;
  case 'sort':state.sortDesc=!state.sortDesc;feed();notify(state.sortDesc?'最近的记录在前':'最早的记录在前');break;
  case 'moreItems':state.limit+=16;feed();break;
  case 'batch':state.selected=state.selected?null:new Set();feed();break;
  case 'choose':if(state.selected){if(state.selected.has(id))state.selected.delete(id);else state.selected.add(id);feed()}break;
- case 'more':openMenu(b,[['编辑记录','edit',id,'edit'],['复制内容','copy',id,'copy'],['导出 Markdown','exportOne',id,'export'],['移到回收站','trash',id,'bin','red']]);break;
+ case 'more':openMenu(b,[['编辑记录','edit',id,'edit'],...(r.thought||r.source||r.quote||r.title?[['复制文字','copy',id,'copy']]:[]),['导出 Markdown','exportOne',id,'export'],['移到回收站','trash',id,'bin','red']]);break;
  case 'detail':detail(id);break;
  case 'edit':edit(id);break;
  case 'copy':{
@@ -870,15 +1160,16 @@ function doAction(a,id,b){
   if(navigator.clipboard?.writeText)navigator.clipboard.writeText(text).then(()=>notify('已复制')).catch(manual);else manual();break;
  }
  case 'saveEdit':{
-  const x={thought:$('editThought').value.trim(),source:$('editSource').value.trim(),quote:$('editQuote').value.trim(),title:$('editTitle').value.trim(),topics:checked(),updated:Date.now(),sample:false};
-  if(!hasText(x))return err('至少写一段想法、摘录或出处。');
+  if(!editAlbum||editAlbum.busy)return;
+  const x={photos:[...editAlbum.photos],thought:$('editThought').value.trim(),source:$('editSource').value.trim(),quote:$('editQuote').value.trim(),title:$('editTitle').value.trim(),topics:checked(),updated:Date.now(),sample:false};
+  if(!hasText(x))return err('请至少保留一张照片、一段想法、摘录或出处。');
   if(!change(next=>Object.assign(next.records.find(o=>o.id===id),x)))return err('未能保存。请复制内容后检查浏览器存储。');
-  dismiss();refreshParts();notify('记录已更新');break;
+  releasePhotos(photoIds(r));dismiss();refreshParts();notify('记录已更新');break;
  }
  case 'trash':removeRecord(id);break;
  case 'restore':if(r&&change(next=>next.records.find(x=>x.id===id).deleted=0)){dismiss();refreshParts();notify('记录已恢复')}break;
  case 'purge':ask('永久删除这条记录？','此操作无法撤销。',()=>{
-   if(change(next=>next.records=next.records.filter(x=>x.id!==id))){refreshParts();notify('记录已删除')}
+   if(change(next=>next.records=next.records.filter(x=>x.id!==id))){releasePhotos(photoIds(r));refreshParts();notify('记录已删除')}
  },'永久删除',true);break;
  case 'mobileCal':showDialog('按日期查找','<div id="calendarDialog"></div>','','small');calendar();break;
  case 'month':state.month=new Date(state.month.getFullYear(),state.month.getMonth()+Number(id),1);calendar();break;
@@ -900,9 +1191,15 @@ function doAction(a,id,b){
  case 'md':case 'exportOne':case 'exportBatch':{
   const set=r?[r]:a==='exportBatch'?active().filter(x=>state.selected?.has(x.id)):active();
   if(!set.length){if(modal.open)err('没有可导出的记录。');else notify('请先选择记录');break}
-  download(markdown(set),'记录.md','text/markdown;charset=utf-8');break;
+  photoExport(set,false);break;
  }
- case 'backup':download(JSON.stringify({format:'fion-local-1',topics:db.topics,records:db.records},null,2),'备份.json','application/json');break;
+ case 'backup':photoExport(db.records,true);break;
+ case 'pickPhoto':$(id).click();break;
+ case 'removePhoto':dropPhoto(id,!!b.closest('#editPhotos'));break;
+ case 'viewPhoto':slides=b.closest('[data-album]').dataset.album.split(',');showSlide(Number(id));break;
+ case 'closePhoto':preview.close();break;
+ case 'slide':showSlide(slide+Number(id));break;
+ case 'savePhoto':media('get',id).then(item=>download(item.full,'照片-'+id+'.jpg','image/jpeg')).catch(()=>{preview.close();warn('照片无法读取。')});break;
  case 'import':$('backupFile').click();break;
  }
 }
@@ -922,7 +1219,7 @@ document.addEventListener('input',e=>{
  if(e.target.id==='searchInput'){state.query=e.target.value;state.limit=24;state.selected=null;feed()}
 });
 document.addEventListener('paste',e=>{
- if(e.target.id!=='thought'||draft.thought||draft.source)return;
+ if(e.defaultPrevented||e.target.id!=='thought'||draft.thought||draft.source)return;
  const text=e.clipboardData.getData('text/plain').trim();
  if(http(text)){
   e.preventDefault();$('source').value=text;$('fsource').hidden=false;syncDraft();
@@ -933,6 +1230,10 @@ document.addEventListener('keydown',e=>{
   const choices=[...side.querySelectorAll('button')].filter(n=>n.offsetWidth);
   if(e.shiftKey&&document.activeElement===choices[0]){e.preventDefault();choices.at(-1).focus()}
   else if(!e.shiftKey&&document.activeElement===choices.at(-1)){e.preventDefault();choices[0].focus()}
+ }
+ if(preview.open){
+  if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();showSlide(slide+(e.key==='ArrowLeft'?-1:1))}
+  return;
  }
  if(e.isComposing)return;
  const ctrl=e.ctrlKey||e.metaKey;
